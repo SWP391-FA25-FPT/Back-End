@@ -13,14 +13,6 @@ import {
  * Chat with AI - Main endpoint
  */
 import {
-  upsertChatMessage,
-  listRecentMessages,
-  listUserConversations,
-  getConversationMessages,
-  extractConversationContext,
-} from "../utils/qdrant.js";
-
-import {
   detectRecipeRequest,
   extractUserPreferences,
   extractSearchCriteria,
@@ -55,23 +47,8 @@ export const chatWithAI = async (req, res) => {
     let lastError = null;
     let aiResponse = null;
 
-    // Load conversation history for context analysis
-    let fullConversationHistory = conversationHistory;
-    if (userId && conversationId && conversationHistory.length === 0) {
-      try {
-        const recentMessages = await listRecentMessages({
-          conversationId,
-          limit: 30,
-        });
-        fullConversationHistory = recentMessages.map((msg) => ({
-          type: msg.role === "user" ? "user" : "ai",
-          content: msg.content,
-          role: msg.role,
-        }));
-      } catch (loadErr) {
-        console.warn("Load history for context warning:", loadErr?.message || loadErr);
-      }
-    }
+    // Chat history is not stored on the server: the client sends it with each message.
+    const fullConversationHistory = conversationHistory;
 
     // === RECIPE INTELLIGENCE ===
     // Extract user preferences from full conversation history
@@ -176,31 +153,6 @@ export const chatWithAI = async (req, res) => {
         aiResponse = responseText;
         console.log(`✅ Got valid response: ${aiResponse.substring(0, 100)}...`);
 
-        // Persist user & AI messages to Qdrant (best-effort)
-        try {
-          if (userId) {
-            await upsertChatMessage({
-              userId,
-              conversationId,
-              role: "user",
-              content: message,
-              timestamp: new Date().toISOString(),
-            });
-            await upsertChatMessage({
-              userId,
-              conversationId,
-              role: "ai",
-              content: aiResponse,
-              timestamp: new Date().toISOString(),
-            });
-          }
-        } catch (persistErr) {
-          console.warn(
-            "Qdrant persist warning:",
-            persistErr?.response?.data || persistErr?.message || persistErr
-          );
-        }
-
         console.log(`✅ Success with model: ${modelName}`);
         break; // Success, exit loop
       } catch (error) {
@@ -298,45 +250,13 @@ export const getAvailableModels = async (req, res) => {
 };
 
 /**
- * List conversations for current user (Qdrant-backed)
+ * Chat history is not stored on the server, so both endpoints return an empty list.
+ * They stay so the current front-end keeps working.
  */
 export const getMyConversations = async (req, res) => {
-  try {
-    const userId = req.user?._id?.toString();
-    if (!userId) {
-      return res.status(401).json({ success: false, error: "Not authorized" });
-    }
-    const list = await listUserConversations({ userId, limit: 1000 });
-    return res.status(200).json({ success: true, data: list });
-  } catch (error) {
-    console.error("Get my conversations error:", error);
-    return res.status(500).json({ success: false, error: error.message });
-  }
+  return res.status(200).json({ success: true, data: [] });
 };
 
-/**
- * Get messages for a conversation (Qdrant-backed)
- */
 export const getConversationHistory = async (req, res) => {
-  try {
-    const userId = req.user?._id?.toString();
-    const { conversationId } = req.params;
-    if (!userId) {
-      return res.status(401).json({ success: false, error: "Not authorized" });
-    }
-    if (!conversationId) {
-      return res
-        .status(400)
-        .json({ success: false, error: "conversationId is required" });
-    }
-    const messages = await getConversationMessages({
-      userId,
-      conversationId,
-      limit: 2000,
-    });
-    return res.status(200).json({ success: true, data: messages });
-  } catch (error) {
-    console.error("Get conversation history error:", error);
-    return res.status(500).json({ success: false, error: error.message });
-  }
+  return res.status(200).json({ success: true, data: [] });
 };

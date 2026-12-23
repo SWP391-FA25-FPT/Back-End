@@ -18,7 +18,7 @@ Backend service cho ứng dụng Meta-Meal - Nền tảng Quản lý Dinh dưỡ
 Backend được xây dựng với Node.js/Express.js, cung cấp RESTful API cho toàn bộ chức năng của hệ thống Meta-Meal, bao gồm:
 
 - 🔐 Authentication & Authorization (JWT + OAuth)
-- 🤖 AI Chat với Gemini AI + RAG (Qdrant)
+- 🤖 AI Chat với Gemini AI (gợi ý công thức từ database)
 - 🍳 Recipe Management
 - 📊 Nutrition Analysis (Edamam API)
 - 📅 Meal Planning
@@ -38,8 +38,7 @@ Back-End/
 │   ├── ai.config.js       # Gemini AI configuration
 │   ├── cloudinary.js      # Cloudinary setup
 │   ├── db.js              # MongoDB connection
-│   ├── edamam.config.js   # Edamam Nutrition API
-│   └── qdrant.js          # Qdrant Vector DB
+│   └── edamam.config.js   # Edamam Nutrition API
 │
 ├── controllers/           # Business logic
 │   ├── ai.controller.js          # AI chat & RAG
@@ -83,9 +82,7 @@ Back-End/
 │   └── auth.middleware.js      # JWT verification
 │
 ├── utils/                 # Helper functions
-│   ├── embeddings.js           # Text → Vector embeddings
 │   ├── recipeAI.js             # Recipe AI logic
-│   ├── qdrant.js               # Qdrant operations
 │   ├── nutritionService.js     # Nutrition calculations
 │   ├── notificationService.js  # Push notifications
 │   ├── authUtils.js            # Auth helpers
@@ -106,9 +103,7 @@ Back-End/
 
 ### AI & ML
 - **AI Engine**: Google Gemini AI (`@google/generative-ai`)
-- **Vector DB**: Qdrant (`@qdrant/js-client-rest`)
-- **Embeddings**: Google text-embedding-004 (768 dimensions)
-- **RAG**: Custom implementation for recipe recommendations
+- **Gợi ý công thức**: tìm trong MongoDB rồi đưa vào prompt
 
 ### External APIs
 - **Nutrition**: Edamam Nutrition Analysis API
@@ -141,7 +136,6 @@ Back-End/
 - Node.js >= 18.x
 - npm >= 9.x
 - MongoDB >= 6.0 (local or Atlas)
-- Qdrant (Docker or Cloud)
 
 ### 2. Installation
 
@@ -193,19 +187,6 @@ GOOGLE_CLIENT_SECRET=your_google_client_secret
 GEMINI_API_KEY=your_gemini_api_key_from_google_ai_studio
 
 # ============================================
-# QDRANT VECTOR DATABASE
-# ============================================
-# Local Qdrant
-QDRANT_URL=http://localhost:6333
-
-# Qdrant Cloud (Production)
-# QDRANT_URL=https://your-cluster-id.qdrant.io:6333
-QDRANT_API_KEY=your_qdrant_api_key
-QDRANT_COLLECTION=ai_conversations
-QDRANT_VECTOR_SIZE=768
-QDRANT_DEBUG=false
-
-# ============================================
 # CLOUDINARY (Image Storage)
 # ============================================
 CLOUDINARY_CLOUD_NAME=your_cloud_name
@@ -233,19 +214,6 @@ PAYPAL_MODE=sandbox
 EMAILJS_SERVICE_ID=your_emailjs_service_id
 EMAILJS_TEMPLATE_ID=your_emailjs_template_id
 EMAILJS_PUBLIC_KEY=your_emailjs_public_key
-```
-
-### 4. Start Qdrant (Docker)
-
-```bash
-# Pull và chạy Qdrant
-docker run -d -p 6333:6333 -p 6334:6334 \
-  -v $(pwd)/qdrant_storage:/qdrant/storage:z \
-  --name qdrant \
-  qdrant/qdrant
-
-# Kiểm tra status
-curl http://localhost:6333
 ```
 
 ### 5. Start MongoDB
@@ -478,77 +446,20 @@ export const authenticate = (req, res, next) => {
 
 ## 🤖 AI Features Deep Dive
 
-### RAG (Retrieval-Augmented Generation) Flow
+### Luồng gợi ý công thức
 
 ```
-1. User sends message
-   ↓
-2. Generate embedding (768d vector)
-   using Google text-embedding-004
-   ↓
-3. Search Qdrant for similar recipes
-   - Semantic search
-   - Filter by user preferences
-   - Top 10 results
-   ↓
-4. Build context
-   - User conversation history (last 10 messages)
-   - Found recipes
-   - User profile (dietary preferences, allergies, goals)
-   ↓
-5. Send to Gemini AI
-   - Model: gemini-2.5-flash
-   - System prompt with RAG context
-   - User message
-   ↓
-6. Generate response
-   - Personalized recommendations
-   - Recipe suggestions with IDs
-   - Nutrition advice
-   ↓
-7. Store in Qdrant
-   - Save conversation
-   - Update user history
-   ↓
-8. Return response to client
+1. Người dùng gửi tin nhắn (kèm lịch sử hội thoại từ trình duyệt)
+        ↓
+2. Rút ra sở thích ăn uống từ lịch sử
+        ↓
+3. Nếu hỏi món ăn: tìm công thức phù hợp trong MongoDB
+        ↓
+4. Gửi tin nhắn kèm ngữ cảnh cho Gemini
+        ↓
+5. Trả câu trả lời về client (server không lưu lịch sử chat)
 ```
 
-### Embedding Generation
-
-```javascript
-// utils/embeddings.js
-import { GoogleGenerativeAI } from '@google/generative-ai';
-
-export async function generateEmbedding(text) {
-  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-  const model = genAI.getGenerativeModel({ model: 'text-embedding-004' });
-  
-  const result = await model.embedContent(text);
-  return result.embedding.values; // 768-dimensional vector
-}
-```
-
-### Recipe Search with Qdrant
-
-```javascript
-// utils/qdrant.js
-import { qdrantClient, AI_CHAT_COLLECTION } from '../config/qdrant.js';
-
-export async function searchSimilarRecipes(queryEmbedding, userId, limit = 10) {
-  const searchResult = await qdrantClient.search(AI_CHAT_COLLECTION, {
-    vector: queryEmbedding,
-    filter: {
-      must: [
-        { key: 'type', match: { value: 'recipe' } }
-      ]
-    },
-    limit,
-    with_payload: true
-  });
-  
-  return searchResult.map(r => r.payload);
-}
-```
 
 ## 🐳 Docker Deployment
 
@@ -597,10 +508,8 @@ services:
       - "7860:7860"
     environment:
       - MONGODB_URI=mongodb://mongo:27017/metameal
-      - QDRANT_URL=http://qdrant:6333
     depends_on:
       - mongo
-      - qdrant
   
   mongo:
     image: mongo:6
@@ -609,16 +518,9 @@ services:
     volumes:
       - mongo-data:/data/db
   
-  qdrant:
-    image: qdrant/qdrant
-    ports:
-      - "6333:6333"
-    volumes:
-      - qdrant-data:/qdrant/storage
 
 volumes:
   mongo-data:
-  qdrant-data:
 ```
 
 ## 🧪 Testing
@@ -678,22 +580,14 @@ mongod --version
 # or check Atlas connection string
 ```
 
-**2. Qdrant Connection Error**
-```bash
-# Check Qdrant is running
-docker ps | grep qdrant
-# Test connection
-curl http://localhost:6333
-```
-
-**3. Gemini API Error**
+**2. Gemini API Error**
 ```bash
 # Verify API key
 echo $GEMINI_API_KEY
 # Check quota at https://aistudio.google.com/
 ```
 
-**4. Cloudinary Upload Failed**
+**3. Cloudinary Upload Failed**
 ```bash
 # Verify credentials in .env
 # Check file size < 10MB
@@ -707,8 +601,7 @@ echo $GEMINI_API_KEY
 ✅ MongoDB Connected
 ✅ Cloudinary Connected
 ✅ Edamam API Connected
-✅ Gemini AI Connected (Model: gemini-2.5-flash)
-✅ Qdrant Connected (Collection: ai_conversations)
+✅ Gemini AI Connected (Model: gemini-3.5-flash-lite)
 🚀 Server (và Socket.IO) đang chạy trên cổng 7860
 ```
 
@@ -732,7 +625,6 @@ echo $GEMINI_API_KEY
 - ✅ Lean queries
 - ✅ Pagination
 - ✅ Cloudinary CDN
-- ✅ Vector caching (Qdrant)
 - ⚠️ TODO: Redis caching
 - ⚠️ TODO: Query result caching
 - ⚠️ TODO: API response compression

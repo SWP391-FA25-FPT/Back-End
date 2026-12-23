@@ -9,7 +9,7 @@ export const genAI = new GoogleGenerativeAI(API_KEY);
 // Log connection status
 if (API_KEY) {
   console.log(`✅ Gemini AI Connected`);
-  console.log(`🤖 Model: gemini-2.5-flash (default)`);
+  console.log(`🤖 Model: gemini-3.5-flash-lite (default)`);
 } else {
   console.error(`❌ Gemini AI: API Key not found`);
 }
@@ -78,11 +78,10 @@ export const INITIAL_AI_RESPONSE = "Xin chào! Tôi là AI Tư Vấn M&M. Tôi c
 
 // List of models to try - Using actual available models from API
 export const MODELS_TO_TRY = [
-  "gemini-2.5-flash",           // Stable, fast, latest version
+  "gemini-3.5-flash-lite",      // Default: same model as image analysis
+  "gemini-3.8-flash",           // Stronger, sometimes overloaded (503)
+  "gemini-3.1-flash-lite",      // Fallback
   "gemini-flash-latest",        // Always points to latest flash
-  "gemini-2.5-pro",             // Higher quality
-  "gemini-pro-latest",          // Always points to latest pro
-  "gemini-2.0-flash",           // Fallback to 2.0
 ];
 
 // Generation configuration
@@ -94,7 +93,7 @@ export const GENERATION_CONFIG = {
 };
 
 // Default model for health check
-export const DEFAULT_MODEL = "gemini-2.5-flash";
+export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 // Error messages
 export const ERROR_MESSAGES = {
