@@ -1,3 +1,4 @@
+import { GoogleGenerativeAIAbortError } from "@google/generative-ai";
 import { recognizeDish } from "../utils/visionService.js";
 
 const SIGNATURES = {
@@ -19,6 +20,17 @@ export const checkImageBytes = (req, res, next) => {
   });
 };
 
+// Lỗi không do ảnh của người dùng: quá tải, mạng, quá thời gian chờ, sai khóa hoặc sai tên model
+const isProviderError = (error) =>
+  [401, 403, 404, 429].includes(error.status) ||
+  error.status >= 500 ||
+  (error.status === 400 &&
+    `${error.message} ${JSON.stringify(error.errorDetails)}`.includes("API_KEY_INVALID")) ||
+  // SDK ném AbortError riêng khi chờ header, còn khi đang đọc nội dung thì ném thẳng lỗi của fetch
+  error instanceof GoogleGenerativeAIAbortError ||
+  error.name === "AbortError" ||
+  error.message?.includes("fetch failed");
+
 /**
  * @desc    Nhận diện món ăn từ ảnh (chưa tính dinh dưỡng)
  * @route   POST /api/nutrition/vision
@@ -38,11 +50,7 @@ export const createRecognizeHandler = (recognize = recognizeDish) => async (req,
   } catch (error) {
     console.error("Recognize dish error:", error);
     // Chỉ hoàn lượt khi lỗi do nhà cung cấp; ảnh hỏng hoặc bị chặn vẫn tính lượt
-    if (
-      error.status === 429 ||
-      error.status >= 500 ||
-      error.message?.includes("fetch failed")
-    ) {
+    if (isProviderError(error)) {
       res.locals.refundQuota = true;
     }
     res.status(502).json({

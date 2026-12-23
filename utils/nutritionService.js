@@ -90,7 +90,8 @@ export async function analyzeNutritionVN(ingredientsVN) {
     }
 
     console.log("🍽️ Nutrition:", nutrition);
-    return { ...nutrition, unmatched: findUnmatched(validIngredients, data) };
+    const unmatched = findUnmatched(validIngredients, data);
+    return { ...nutrition, unmatched: unmatched ?? [], incomplete: unmatched === null };
   } catch (err) {
     console.error("❌ Lỗi phân tích dinh dưỡng:", err.response?.data || err.message);
     return null;
