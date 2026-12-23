@@ -1,7 +1,8 @@
-// Nạp công thức mẫu vào MongoDB LOCAL.
+// Nạp công thức mẫu vào MongoDB (mặc định chỉ cho database local).
 //   node scripts/seed/seed.js            nạp (xóa rồi ghi lại các công thức của user seed)
 //   node scripts/seed/seed.js --dry-run  chỉ kiểm tra dữ liệu, không ghi
 //   node scripts/seed/seed.js --clean    xóa dữ liệu seed
+//   thêm --remote để chạy với database không phải local (chỉ nạp món Việt)
 import "dotenv/config";
 import { existsSync, readFileSync } from "node:fs";
 import mongoose from "mongoose";
@@ -13,8 +14,9 @@ const IMAGE = "/seed-dish.svg"; // nằm trong Front-End/public
 const args = process.argv.slice(2);
 
 const uri = process.env.MONGODB_URI || "";
-if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(uri)) {
-  console.error("Dừng: MONGODB_URI không phải database local.");
+const isLocal = /^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(uri);
+if (!isLocal && !args.includes("--remote")) {
+  console.error("Dừng: MONGODB_URI không phải database local (thêm --remote nếu cố ý).");
   process.exit(1);
 }
 
@@ -58,8 +60,10 @@ const fromEnglish = (r) => ({
   tips: ["Source: Hieu-Pham/kaggle_food_recipes (CC BY-SA 3.0)."],
 });
 
-await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+await mongoose.connect(uri, { serverSelectionTimeoutMS: isLocal ? 5000 : 15000 });
 try {
+  const { host, name } = mongoose.connection;
+  console.log(`Database: ${name} @ ${host}`);
   let user = await User.findOne({ email: SEED_EMAIL });
 
   if (args.includes("--clean")) {
@@ -71,12 +75,13 @@ try {
       console.log("Không có dữ liệu seed.");
     }
   } else {
-    const hasEnglish = existsSync(new URL("./data/en.json", import.meta.url));
+    // Bộ tiếng Anh chỉ để thử tìm kiếm ở môi trường dev.
+    const hasEnglish = isLocal && existsSync(new URL("./data/en.json", import.meta.url));
     const source = [
       ...read("./vn-recipes.json").map(fromVietnamese),
       ...(hasEnglish ? read("./data/en.json").map(fromEnglish) : []),
     ];
-    if (!hasEnglish) console.warn("Chưa có data/en.json, chỉ nạp món Việt (chạy fetch-en.js trước).");
+    if (isLocal && !hasEnglish) console.warn("Chưa có data/en.json, chỉ nạp món Việt (chạy fetch-en.js trước).");
 
     const dryRun = args.includes("--dry-run");
     const authorId = user?._id ?? new mongoose.Types.ObjectId();
