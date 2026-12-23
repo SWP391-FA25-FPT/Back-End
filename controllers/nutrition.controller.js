@@ -43,9 +43,11 @@ export const calculateNutrition = async (req, res) => {
     }
 
     // Trả về kết quả theo format frontend mong đợi
+    const { unmatched, ...totals } = nutrition;
     res.status(200).json({
       success: true,
-      totals: nutrition,
+      totals,
+      unmatched,
     });
   } catch (error) {
     console.error("Calculate nutrition error:", error);

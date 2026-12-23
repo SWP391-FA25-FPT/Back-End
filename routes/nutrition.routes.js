@@ -1,12 +1,36 @@
 import express from "express";
+import multer from "multer";
 import { calculateNutrition } from "../controllers/nutrition.controller.js";
-// Có thể thêm middleware protect nếu cần authentication
-// import { protect } from '../middleware/auth.middleware.js';
+import { createRecognizeHandler } from "../controllers/vision.controller.js";
+import { protect, requirePremium } from "../middleware/auth.middleware.js";
 
 const router = express.Router();
 
+// Ảnh chỉ giữ trong RAM, không ghi đĩa hay Cloudinary
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) =>
+    cb(null, ["image/jpeg", "image/png"].includes(file.mimetype)),
+}).single("image");
+
+const uploadImage = (req, res, next) => {
+  upload(req, res, (err) => {
+    if (!err) return next();
+
+    const tooLarge = err.code === "LIMIT_FILE_SIZE";
+    res.status(tooLarge ? 413 : 400).json({
+      success: false,
+      error: tooLarge ? "Ảnh tối đa 10MB" : "Vui lòng tải lên ảnh JPG hoặc PNG",
+    });
+  });
+};
+
 // Route tính toán dinh dưỡng
 router.post("/calc", calculateNutrition);
+
+// Route nhận diện món ăn từ ảnh
+router.post("/vision", protect, requirePremium, uploadImage, createRecognizeHandler());
 
 export default router;
 
