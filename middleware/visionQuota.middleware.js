@@ -5,8 +5,8 @@ const DEFAULT_LIMIT = 10;
 export const vietnamDay = (date) =>
   new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-const readLimit = (value) =>
-  /^\d+$/.test(value?.trim() ?? "") ? Number(value) : DEFAULT_LIMIT;
+const readLimit = (value, fallback) =>
+  /^\d+$/.test(value?.trim() ?? "") ? Number(value) : fallback;
 
 export const mongoStore = (Model = VisionUsage) => ({
   async consume(userId, day, limit) {
@@ -40,8 +40,14 @@ export const createVisionQuota = ({
   limit,
   unlimitedEmails,
   now = () => new Date(),
+  // Mặc định đếm lượt phân tích ảnh; bucket khác được đếm riêng
+  counts = (req) => Boolean(req.file),
+  bucket = "",
+  limitEnv = "VISION_DAILY_LIMIT",
+  defaultLimit = DEFAULT_LIMIT,
+  limitMessage = "Bạn đã dùng hết lượt phân tích ảnh hôm nay, vui lòng quay lại vào ngày mai",
 } = {}) => async (req, res, next) => {
-  if (!req.file) return next();
+  if (!counts(req)) return next();
 
   const unlimited = (unlimitedEmails ?? process.env.VISION_UNLIMITED_EMAILS ?? "")
     .split(",")
@@ -50,15 +56,15 @@ export const createVisionQuota = ({
   // So khớp chính xác: User.email unique có phân biệt hoa thường
   if (unlimited.includes(req.user.email)) return next();
 
-  const max = limit ?? readLimit(process.env.VISION_DAILY_LIMIT);
+  const max = limit ?? readLimit(process.env[limitEnv], defaultLimit);
   const userId = req.user._id;
-  const day = vietnamDay(now());
+  const day = bucket ? `${vietnamDay(now())}:${bucket}` : vietnamDay(now());
 
   try {
     if (!(await store.consume(userId, day, max))) {
       return res.status(429).json({
         success: false,
-        error: "Bạn đã dùng hết lượt phân tích ảnh hôm nay, vui lòng quay lại vào ngày mai",
+        error: limitMessage,
         limit: max,
       });
     }

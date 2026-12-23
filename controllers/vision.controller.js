@@ -21,7 +21,7 @@ export const checkImageBytes = (req, res, next) => {
 };
 
 // Lỗi không do ảnh của người dùng: quá tải, mạng, quá thời gian chờ, sai khóa hoặc sai tên model
-const isProviderError = (error) =>
+export const isProviderError = (error) =>
   [401, 403, 404, 429].includes(error.status) ||
   error.status >= 500 ||
   (error.status === 400 &&
