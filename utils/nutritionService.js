@@ -1,6 +1,5 @@
 import axios from "axios";
 import { translate } from "@vitalets/google-translate-api/dist/cjs/index.js";
-import { markCooked } from "./cooked.js";
 import { EDAMAM_URL } from "../config/edamam.config.js";
 import { findUnmatched } from "./unmatched.js";
 
@@ -9,7 +8,7 @@ import { findUnmatched } from "./unmatched.js";
  * @param {string[]} ingredientsVN - Mảng các nguyên liệu bằng tiếng Việt
  * @returns {Promise<Object|null>} - Object chứa thông tin dinh dưỡng hoặc null nếu lỗi
  */
-export async function analyzeNutritionVN(ingredientsVN, { cooked = false } = {}) {
+export async function analyzeNutritionVN(ingredientsVN) {
   try {
     // Validate input
     if (!Array.isArray(ingredientsVN) || ingredientsVN.length === 0) {
@@ -41,8 +40,20 @@ export async function analyzeNutritionVN(ingredientsVN, { cooked = false } = {})
 
     console.log("✅ Dịch sang tiếng Anh:", translated);
 
+    return await analyzeNutritionEN(translated, validIngredients);
+  } catch (err) {
+    console.error("❌ Lỗi phân tích dinh dưỡng:", err.response?.data || err.message);
+    return null;
+  }
+}
+
+/**
+ * Tính dinh dưỡng từ các dòng tiếng Anh. displayLines cùng thứ tự, dùng để báo dòng không tính được.
+ */
+export async function analyzeNutritionEN(lines, displayLines = lines) {
+  try {
     // 3️⃣ Gọi API Edamam
-    const body = { title: "Vietnamese Recipe", ingr: cooked ? translated.map(markCooked) : translated };
+    const body = { title: "Vietnamese Recipe", ingr: lines };
     const response = await axios.post(EDAMAM_URL, body, {
       headers: { "Content-Type": "application/json" },
     });
@@ -91,7 +102,7 @@ export async function analyzeNutritionVN(ingredientsVN, { cooked = false } = {})
     }
 
     console.log("🍽️ Nutrition:", nutrition);
-    const unmatched = findUnmatched(validIngredients, data);
+    const unmatched = findUnmatched(displayLines, data);
     return { ...nutrition, unmatched: unmatched ?? [], incomplete: unmatched === null };
   } catch (err) {
     console.error("❌ Lỗi phân tích dinh dưỡng:", err.response?.data || err.message);

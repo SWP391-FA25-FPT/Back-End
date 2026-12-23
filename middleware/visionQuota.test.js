@@ -250,3 +250,18 @@ test("VisionUsage có unique index {userId, day}", () => {
     ),
   );
 });
+
+test("bucket riêng đếm bằng khóa ngày riêng và bỏ qua khi không cần", async () => {
+  const calls = [];
+  const store = { consume: async (...args) => { calls.push(args); return true; }, refund: async () => {} };
+  const quota = createVisionQuota({
+    store, limit: 5, unlimitedEmails: "", bucket: "translate",
+    counts: (req) => req.needs, now: () => new Date("2026-12-23T01:00:00Z"),
+  });
+  const res = { once() {}, locals: {} };
+  let passed = 0;
+  await quota({ needs: false, user: { _id: "u", email: "a@b.c" } }, res, () => passed++);
+  await quota({ needs: true, user: { _id: "u", email: "a@b.c" } }, res, () => passed++);
+  assert.equal(passed, 2);
+  assert.deepEqual(calls, [["u", "2026-12-23:translate", 5]]);
+});
