@@ -1,0 +1,77 @@
+import VisionUsage from "../models/VisionUsage.js";
+
+const DEFAULT_LIMIT = 10;
+
+export const vietnamDay = (date) =>
+  new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+const readLimit = (value) =>
+  /^\d+$/.test(value?.trim() ?? "") ? Number(value) : DEFAULT_LIMIT;
+
+export const mongoStore = (Model = VisionUsage) => ({
+  async consume(userId, day, limit) {
+    // limit 0: upsert vẫn sẽ tạo bản ghi count = 1, nên phải chặn trước
+    if (limit <= 0) return false;
+
+    const filter = { userId, day, count: { $lt: limit } };
+    const update = { $inc: { count: 1 } };
+    try {
+      await Model.updateOne(filter, update, { upsert: true });
+      return true;
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      // Bản ghi đã có: hết lượt, hoặc yêu cầu khác vừa tạo nó trước
+      const { modifiedCount } = await Model.updateOne(filter, update);
+      return modifiedCount === 1;
+    }
+  },
+
+  async refund(userId, day) {
+    await Model.updateOne({ userId, day, count: { $gt: 0 } }, { $inc: { count: -1 } });
+  },
+});
+
+// Đặt sau bước upload: chỉ đếm khi đã có ảnh hợp lệ.
+// Env được đọc theo từng yêu cầu vì server.js gọi dotenv.config() sau khi import routes.
+export const createVisionQuota = ({
+  store = mongoStore(),
+  limit,
+  unlimitedEmails,
+  now = () => new Date(),
+} = {}) => async (req, res, next) => {
+  if (!req.file) return next();
+
+  const unlimited = (unlimitedEmails ?? process.env.VISION_UNLIMITED_EMAILS ?? "")
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+  if (unlimited.includes(req.user.email?.toLowerCase())) return next();
+
+  const max = limit ?? readLimit(process.env.VISION_DAILY_LIMIT);
+  const userId = req.user._id;
+  const day = vietnamDay(now());
+
+  try {
+    if (!(await store.consume(userId, day, max))) {
+      return res.status(429).json({
+        success: false,
+        error: "Bạn đã dùng hết lượt phân tích ảnh hôm nay, vui lòng quay lại vào ngày mai",
+        limit: max,
+      });
+    }
+  } catch (error) {
+    console.error("Vision quota error:", error);
+    return res.status(503).json({
+      success: false,
+      error: "Không kiểm tra được lượt sử dụng, vui lòng thử lại",
+    });
+  }
+
+  res.once("finish", () => {
+    if (res.statusCode < 500) return;
+    store
+      .refund(userId, day)
+      .catch((error) => console.error("Vision quota refund error:", error));
+  });
+  next();
+};

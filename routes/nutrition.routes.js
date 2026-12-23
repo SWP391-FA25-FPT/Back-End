@@ -3,6 +3,7 @@ import multer from "multer";
 import { calculateNutrition } from "../controllers/nutrition.controller.js";
 import { createRecognizeHandler } from "../controllers/vision.controller.js";
 import { protect, requirePremium } from "../middleware/auth.middleware.js";
+import { createVisionQuota } from "../middleware/visionQuota.middleware.js";
 
 const router = express.Router();
 
@@ -30,7 +31,7 @@ const uploadImage = (req, res, next) => {
 router.post("/calc", calculateNutrition);
 
 // Route nhận diện món ăn từ ảnh
-router.post("/vision", protect, requirePremium, uploadImage, createRecognizeHandler());
+router.post("/vision", protect, requirePremium, uploadImage, createVisionQuota(), createRecognizeHandler());
 
 export default router;
 
