@@ -1,6 +1,7 @@
 import axios from "axios";
 import { translate } from "@vitalets/google-translate-api/dist/cjs/index.js";
 import { EDAMAM_URL } from "../config/edamam.config.js";
+import { findUnmatched } from "./unmatched.js";
 
 /**
  * Phân tích dinh dưỡng từ danh sách nguyên liệu tiếng Việt
@@ -89,7 +90,8 @@ export async function analyzeNutritionVN(ingredientsVN) {
     }
 
     console.log("🍽️ Nutrition:", nutrition);
-    return nutrition;
+    const unmatched = findUnmatched(validIngredients, data);
+    return { ...nutrition, unmatched: unmatched ?? [], incomplete: unmatched === null };
   } catch (err) {
     console.error("❌ Lỗi phân tích dinh dưỡng:", err.response?.data || err.message);
     return null;
