@@ -8,7 +8,7 @@ import {
   deleteAllUserMealPlans,
   updateMealInPlan
 } from '../controllers/mealplan.controller.js';
-import { protect } from '../middleware/auth.middleware.js';
+import { protect, requirePremium } from '../middleware/auth.middleware.js';
 
 const router = express.Router();
 
@@ -20,13 +20,13 @@ router.use(protect);
 router.get('/', getMealPlans);
 
 // Generate a single day meal plan
-router.post('/generate', generateMealPlan);
+router.post('/generate', requirePremium, generateMealPlan);
 
 // Regenerate existing meal plan for a date
-router.post('/regenerate', regenerateMealPlan);
+router.post('/regenerate', requirePremium, regenerateMealPlan);
 
 // Generate weekly meal plan (7 days)
-router.post('/weekly', generateWeeklyMealPlan);
+router.post('/weekly', requirePremium, generateWeeklyMealPlan);
 
 // Delete all user meal plans (used when canceling goal)
 // Must be before /:id route to avoid conflict

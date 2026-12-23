@@ -78,6 +78,24 @@ export const admin = (req, res, next) => {
   }
 };
 
+// Chỉ cho tài khoản trả phí (đặt sau protect).
+// Cùng quy tắc với Front-End/src/utils/premium.js: có status và khác "free".
+// Đang tắt; bật lại thì sửa cả công tắc trong premium.js.
+const PREMIUM_GATES_ENABLED = false;
+
+export const requirePremium = (req, res, next) => {
+  if (!PREMIUM_GATES_ENABLED) return next();
+
+  const status = req.user?.subscription?.status;
+  if (status && status !== "free") return next();
+
+  res.status(403).json({
+    success: false,
+    error: "Tính năng này yêu cầu tài khoản Premium",
+    premiumRequired: true,
+  });
+};
+
 // Optional auth - attach user if token exists, but don't require it
 export const optionalAuth = async (req, res, next) => {
   try {
