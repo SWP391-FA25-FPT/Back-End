@@ -17,8 +17,8 @@ const connectCloudinary = async () => {
     await cloudinary.api.ping();
     console.log("✅ Cloudinary is connected successfully");
   } catch (error) {
-    console.error("Cloudinary connection error:", error);
-    process.exit(1);
+    // Keep the server running: only image uploads need Cloudinary.
+    console.error("Cloudinary connection error (image uploads will fail):", error?.error?.message || error?.message);
   }
 };
 
