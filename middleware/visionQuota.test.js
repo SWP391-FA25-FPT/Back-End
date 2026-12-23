@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createVisionQuota, mongoStore, vietnamDay } from "./visionQuota.middleware.js";
+import VisionUsage from "../models/VisionUsage.js";
 
 const memoryStore = () => {
   const counts = new Map();
@@ -23,16 +24,18 @@ const memoryStore = () => {
 
 const user = { _id: "u1", email: "user@example.com" };
 
-// Chạy middleware một lần; `status` là mã mà handler phía sau trả về
-const run = async (quota, { req = { user, file: {} }, status = 200 } = {}) => {
+// Chạy middleware một lần; `status` và `refund` là kết quả của handler phía sau
+const run = async (quota, { req = { user, file: {} }, status = 200, refund } = {}) => {
   const res = new EventEmitter();
   res.statusCode = 200;
+  res.locals = {};
   res.status = (code) => ((res.statusCode = code), res);
   res.json = (body) => ((res.body = body), res);
   let passed = false;
   await quota(req, res, () => {
     passed = true;
     res.statusCode = status;
+    res.locals.refundQuota = refund;
   });
   res.emit("finish");
   return { res, passed };
@@ -82,12 +85,21 @@ test("ngày mới được dùng lại", async () => {
   assert.equal((await run(quota)).passed, true);
 });
 
-test("email QA không phân biệt hoa thường, không bị giới hạn và không bị đếm", async () => {
+test("email QA khớp chính xác thì không bị giới hạn và không bị đếm", async () => {
   const store = memoryStore();
-  const quota = createVisionQuota({ store, limit: 0, unlimitedEmails: "a@x.com , QA@Example.com," });
-  const req = { user: { _id: "q", email: "Qa@EXAMPLE.COM" }, file: {} };
+  const quota = createVisionQuota({ store, limit: 0, unlimitedEmails: "a@x.com , QA@x.com," });
+  const req = { user: { _id: "q", email: "QA@x.com" }, file: {} };
   assert.equal((await run(quota, { req })).passed, true);
   assert.equal(store.counts.size, 0);
+});
+
+test("email QA khác hoa thường vẫn bị đếm", async () => {
+  const store = memoryStore();
+  const quota = createVisionQuota({ store, limit: 1, unlimitedEmails: "qa@x.com" });
+  const req = { user: { _id: "q", email: "QA@x.com" }, file: {} };
+  assert.equal((await run(quota, { req })).passed, true);
+  assert.deepEqual([...store.counts.values()], [1]);
+  assert.equal((await run(quota, { req })).res.statusCode, 429);
 });
 
 test("limit 0 chặn người thường", async () => {
@@ -124,13 +136,15 @@ test("không có file thì không tính lượt", async () => {
   assert.equal(store.counts.size, 0);
 });
 
-test("response >= 500 hoàn lượt, 200 không hoàn", async () => {
+test("chỉ hoàn lượt khi res.locals.refundQuota là true", async () => {
   const store = memoryStore();
-  const quota = createVisionQuota({ store, limit: 1, unlimitedEmails: "" });
-  await run(quota, { status: 502 });
+  const quota = createVisionQuota({ store, limit: 5, unlimitedEmails: "" });
+  await run(quota, { status: 502, refund: true });
   assert.deepEqual([...store.counts.values()], [0]);
+  await run(quota, { status: 502 });
+  await run(quota, { status: 500 });
   await run(quota, { status: 200 });
-  assert.deepEqual([...store.counts.values()], [1]);
+  assert.deepEqual([...store.counts.values()], [3]);
 });
 
 test("hoàn lượt đúng ngày đã trừ, lỗi khi hoàn không làm sập", async (t) => {
@@ -147,9 +161,10 @@ test("hoàn lượt đúng ngày đã trừ, lỗi khi hoàn không làm sập",
   const quota = createVisionQuota({ store, limit: 1, unlimitedEmails: "", now: () => time });
   const res = new EventEmitter();
   res.statusCode = 200;
+  res.locals = {};
   await quota({ user, file: {} }, res, () => {});
   time = new Date("2026-12-23T17:01:00Z");
-  res.statusCode = 502;
+  res.locals.refundQuota = true;
   res.emit("finish");
   await new Promise(setImmediate);
   assert.deepEqual(days, ["2026-12-23"]);
@@ -171,6 +186,7 @@ const fakeModel = (...results) => {
   const calls = [];
   return {
     calls,
+    async init() {},
     async updateOne(...args) {
       calls.push(args);
       const result = results.shift();
@@ -210,4 +226,27 @@ test("mongoStore.refund không trừ xuống dưới 0", async () => {
   const Model = fakeModel({ modifiedCount: 1 });
   await mongoStore(Model).refund("u1", "d");
   assert.deepEqual(Model.calls, [[{ userId: "u1", day: "d", count: { $gt: 0 } }, { $inc: { count: -1 } }]]);
+});
+
+test("mongoStore chờ index xong mới đếm, lỗi tạo index được ném ra", async () => {
+  const order = [];
+  const Model = {
+    init: async () => { await new Promise(setImmediate); order.push("init"); },
+    updateOne: async () => { order.push("update"); },
+  };
+  await mongoStore(Model).consume("u1", "d", 1);
+  assert.deepEqual(order, ["init", "update"]);
+
+  const broken = fakeModel({});
+  broken.init = async () => { throw new Error("index build failed"); };
+  await assert.rejects(mongoStore(broken).consume("u1", "d", 1), /index build failed/);
+  assert.equal(broken.calls.length, 0);
+});
+
+test("VisionUsage có unique index {userId, day}", () => {
+  assert.ok(
+    VisionUsage.schema.indexes().some(
+      ([keys, options]) => JSON.stringify(keys) === '{"userId":1,"day":1}' && options.unique === true,
+    ),
+  );
 });

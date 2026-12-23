@@ -13,6 +13,8 @@ export const mongoStore = (Model = VisionUsage) => ({
     // limit 0: upsert vẫn sẽ tạo bản ghi count = 1, nên phải chặn trước
     if (limit <= 0) return false;
 
+    // Thiếu unique index thì hạn mức bị vượt, nên chờ tạo xong (lỗi → 503)
+    await Model.init();
     const filter = { userId, day, count: { $lt: limit } };
     const update = { $inc: { count: 1 } };
     try {
@@ -43,9 +45,10 @@ export const createVisionQuota = ({
 
   const unlimited = (unlimitedEmails ?? process.env.VISION_UNLIMITED_EMAILS ?? "")
     .split(",")
-    .map((email) => email.trim().toLowerCase())
+    .map((email) => email.trim())
     .filter(Boolean);
-  if (unlimited.includes(req.user.email?.toLowerCase())) return next();
+  // So khớp chính xác: User.email unique có phân biệt hoa thường
+  if (unlimited.includes(req.user.email)) return next();
 
   const max = limit ?? readLimit(process.env.VISION_DAILY_LIMIT);
   const userId = req.user._id;
@@ -68,7 +71,7 @@ export const createVisionQuota = ({
   }
 
   res.once("finish", () => {
-    if (res.statusCode < 500) return;
+    if (!res.locals.refundQuota) return;
     store
       .refund(userId, day)
       .catch((error) => console.error("Vision quota refund error:", error));
