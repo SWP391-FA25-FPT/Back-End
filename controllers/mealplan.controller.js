@@ -525,6 +525,8 @@ export const generateMealPlan = async (req, res) => {
       query,
       {
         goalId, // Save goalId to distinguish goal-based vs health-based meal plans
+        // Mongo không suy ra date từ điều kiện khoảng ngày khi upsert, phải ghi rõ
+        $setOnInsert: { date: new Date(date) },
         meals: mealPlans,
         totalCalories,
         totalMacros,
@@ -781,6 +783,8 @@ export const regenerateMealPlan = async (req, res) => {
       query,
       {
         goalId, // Update goalId
+        // Mongo không suy ra date từ điều kiện khoảng ngày khi upsert, phải ghi rõ
+        $setOnInsert: { date: new Date(date) },
         meals: newMeals,
         totalCalories,
         totalMacros,
