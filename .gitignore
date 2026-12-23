@@ -23,3 +23,6 @@ Thumbs.db
 # Build
 dist/
 build/
+
+# Dữ liệu seed tải về
+scripts/seed/data/
