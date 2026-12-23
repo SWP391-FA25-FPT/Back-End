@@ -1,5 +1,6 @@
 import axios from "axios";
 import { translate } from "@vitalets/google-translate-api/dist/cjs/index.js";
+import { markCooked } from "./cooked.js";
 import { EDAMAM_URL } from "../config/edamam.config.js";
 import { findUnmatched } from "./unmatched.js";
 
@@ -8,7 +9,7 @@ import { findUnmatched } from "./unmatched.js";
  * @param {string[]} ingredientsVN - Mảng các nguyên liệu bằng tiếng Việt
  * @returns {Promise<Object|null>} - Object chứa thông tin dinh dưỡng hoặc null nếu lỗi
  */
-export async function analyzeNutritionVN(ingredientsVN) {
+export async function analyzeNutritionVN(ingredientsVN, { cooked = false } = {}) {
   try {
     // Validate input
     if (!Array.isArray(ingredientsVN) || ingredientsVN.length === 0) {
@@ -41,7 +42,7 @@ export async function analyzeNutritionVN(ingredientsVN) {
     console.log("✅ Dịch sang tiếng Anh:", translated);
 
     // 3️⃣ Gọi API Edamam
-    const body = { title: "Vietnamese Recipe", ingr: translated };
+    const body = { title: "Vietnamese Recipe", ingr: cooked ? translated.map(markCooked) : translated };
     const response = await axios.post(EDAMAM_URL, body, {
       headers: { "Content-Type": "application/json" },
     });

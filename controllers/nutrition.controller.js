@@ -7,7 +7,7 @@ import { analyzeNutritionVN } from "../utils/nutritionService.js";
  */
 export const calculateNutrition = async (req, res) => {
   try {
-    const { ingredients } = req.body;
+    const { ingredients, cooked } = req.body;
 
     // Validate input
     if (!ingredients) {
@@ -32,7 +32,7 @@ export const calculateNutrition = async (req, res) => {
     }
 
     // Gọi service để phân tích dinh dưỡng
-    const nutrition = await analyzeNutritionVN(ingredients);
+    const nutrition = await analyzeNutritionVN(ingredients, { cooked: cooked === true });
 
     if (!nutrition) {
       return res.status(200).json({
