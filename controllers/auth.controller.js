@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import { OAuth2Client } from 'google-auth-library';
+import { verifyGoogleToken } from '../utils/googleToken.js';
 import User from '../models/User.model.js';
 
 // Generate JWT Token
@@ -194,17 +194,11 @@ export const verifyOTP = async (req, res) => {
       });
     }
 
-    // Check if already verified
+    // Đã xác thực thì phải đăng nhập bằng mật khẩu, không cấp token ở đây
     if (user.emailVerified) {
-      // Generate token for already verified user
-      const token = generateToken(user._id);
-      return res.status(200).json({
-        success: true,
-        message: 'Email already verified',
-        data: {
-          user: user.toJSON(),
-          token,
-        },
+      return res.status(400).json({
+        success: false,
+        error: 'Email is already verified. Please log in.',
       });
     }
 
@@ -324,46 +318,14 @@ export const googleLogin = async (req, res) => {
     }
 
     let googleId, email, name, picture;
-
-    // Try to verify as ID token first
-    const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
     try {
-      // Try ID token verification
-      const ticket = await client.verifyIdToken({
-        idToken: token,
-        audience: process.env.GOOGLE_CLIENT_ID,
+      ({ googleId, email, name, picture } = await verifyGoogleToken(token));
+    } catch (error) {
+      console.error('Google token verification error:', error.message);
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid Google token'
       });
-      const payload = ticket.getPayload();
-      googleId = payload.sub;
-      email = payload.email;
-      name = payload.name;
-      picture = payload.picture;
-    } catch (idTokenError) {
-      // If ID token verification fails, try access_token
-      try {
-        // Get user info using access_token
-        const userInfoResponse = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-
-        if (!userInfoResponse.ok) {
-          throw new Error('Failed to get user info from Google');
-        }
-
-        const userInfo = await userInfoResponse.json();
-        googleId = userInfo.id;
-        email = userInfo.email;
-        name = userInfo.name;
-        picture = userInfo.picture;
-      } catch (accessTokenError) {
-        console.error('Google token verification error:', accessTokenError);
-        return res.status(401).json({ 
-          success: false,
-          error: 'Invalid Google token' 
-        });
-      }
     }
 
     if (!email) {

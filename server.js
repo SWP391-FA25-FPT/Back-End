@@ -7,6 +7,8 @@ import { Server } from "socket.io";
 import connectDB from "./config/db.js";
 import { connectCloudinary } from "./config/cloudinary.js";
 import { checkEdamamStatus } from "./config/edamam.config.js";
+import { rejectOperators } from "./middleware/sanitize.middleware.js";
+import { socketAuth } from "./utils/socketAuth.js";
 
 // === IMPORT CÁC ROUTES ===
 import authRoutes from "./routes/auth.routes.js";
@@ -56,16 +58,17 @@ global.io = io;
 global.activeUsers = new Map(); 
 
 // Xử lý logic Socket.IO
+io.use(socketAuth);
+
 io.on("connection", (socket) => {
   console.log(`Một người dùng đã kết nối: ${socket.id}`);
 
-  socket.on("join", (userId) => {
-    if (userId) {
-        console.log(`User ${userId} đã tham gia với socket ${socket.id}`);
-        global.activeUsers.set(userId, socket.id);
-        
-        io.emit("activeUsersUpdate", Array.from(global.activeUsers.keys()));
-    }
+  // userId lấy từ token đã xác minh, bỏ qua mọi giá trị client gửi kèm
+  socket.on("join", () => {
+    const { userId } = socket.data;
+    console.log(`User ${userId} đã tham gia với socket ${socket.id}`);
+    global.activeUsers.set(userId, socket.id);
+    io.emit("activeUsersUpdate", Array.from(global.activeUsers.keys()));
   });
 
   socket.on("disconnect", () => {
@@ -84,6 +87,7 @@ io.on("connection", (socket) => {
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(rejectOperators);
 
 // === SỬ DỤNG CÁC ROUTES ===
 app.use("/api/auth", authRoutes);
