@@ -124,7 +124,7 @@ export function detectRecipeRequest(message = "") {
   
   const recipeKeywords = [
     // Direct recipe requests
-    "công thức", "recipe", "món ăn", "nấu gì", "ăn gì", "làm gì",
+    "công thức", "recipe", "món", "bữa", "nấu", "ăn gì", "làm gì",
     "gợi ý món", "suggest", "recommend", "đề xuất",
     
     // Food-related queries
@@ -250,7 +250,7 @@ export async function searchRecipesForAI(criteria = {}) {
     const recipes = await Recipe.find(query)
       .sort(sort)
       .limit(limit)
-      .select("_id name description tags totalTime servings nutrition trustScore views")
+      .select("name description tags totalTime servings nutrition trustScore ingredients.name")
       .lean();
 
     return recipes;
@@ -267,7 +267,6 @@ export function formatRecipeSummary(recipe) {
   if (!recipe) return "";
 
   const {
-    _id,
     name,
     description,
     tags = [],
@@ -275,6 +274,7 @@ export function formatRecipeSummary(recipe) {
     servings,
     nutrition = {},
     trustScore,
+    ingredients = [],
   } = recipe;
 
   const calories = nutrition.calories || "N/A";
@@ -283,7 +283,10 @@ export function formatRecipeSummary(recipe) {
   const time = totalTime || "N/A";
 
   // Create a concise summary
-  let summary = `**${name}** (ID: ${_id})\n`;
+  let summary = `**${name}**\n`;
+  if (ingredients.length) {
+    summary += `   - Nguyên liệu: ${ingredients.map((i) => i.name).join(", ")}\n`;
+  }
   summary += `   - ⏱️ ${time} | 🔥 ${calories} calo | 💪 ${protein}g protein | 👥 ${servings} phần\n`;
   if (tagsStr) {
     summary += `   - 🏷️ ${tagsStr}\n`;
@@ -310,7 +313,7 @@ export function formatRecipeListForAI(recipes = []) {
   }
 
   // Limit to top 5 recipes to avoid message being too long
-  const topRecipes = recipes.slice(0, 5);
+  const topRecipes = recipes.slice(0, 15);
 
   let formatted = "\n\n=== CÔNG THỨC KHẢ DỤNG TRONG DATABASE ===\n";
   formatted += "Dưới đây là các công thức nấu ăn phù hợp từ database. Hãy giới thiệu những món này cho người dùng một cách thân thiện và hữu ích:\n\n";
@@ -320,9 +323,9 @@ export function formatRecipeListForAI(recipes = []) {
   });
 
   formatted += "\n=== HƯỚNG DẪN ===\n";
-  formatted += "- Giới thiệu 3-5 món phù hợp nhất với nhu cầu người dùng\n";
+  formatted += "- Chỉ chọn những món thật sự phù hợp với yêu cầu (tối đa 5); nếu không món nào phù hợp thì nói thẳng\n";
   formatted += "- Giải thích tại sao món đó phù hợp (calories, tags, thời gian...)\n";
-  formatted += "- Nói với người dùng họ có thể tìm kiếm món bằng tên hoặc ID để xem chi tiết\n";
+  formatted += "- Nói với người dùng họ có thể tìm món theo đúng tên để xem chi tiết\n";
   formatted += "- Sử dụng emoji và trình bày thân thiện, dễ đọc\n";
   formatted += "===========================================\n\n";
 

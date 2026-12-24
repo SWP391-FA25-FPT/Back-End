@@ -52,7 +52,11 @@ export const chatWithAI = async (req, res) => {
 
     // === RECIPE INTELLIGENCE ===
     // Extract user preferences from full conversation history
-    const userPreferences = extractUserPreferences(fullConversationHistory);
+    const userPreferences = extractUserPreferences([
+      // Only what the user said: the AI's own words must not become preferences.
+      ...fullConversationHistory.filter((m) => m.type !== "ai" && m.role !== "ai" && m.role !== "model"),
+      { type: "user", content: message },
+    ]);
     console.log("👤 User preferences extracted:", userPreferences);
 
     // Detect if user is requesting recipe suggestions
@@ -70,7 +74,15 @@ export const chatWithAI = async (req, res) => {
       console.log("🔍 Search criteria:", searchCriteria);
 
       // Query database for matching recipes
-      recipes = await searchRecipesForAI(searchCriteria);
+      recipes = await searchRecipesForAI({ ...searchCriteria, limit: 15 });
+      if (recipes.length === 0) {
+        // Keyword filters are rough: widen the search but keep what the user wants to avoid.
+        recipes = await searchRecipesForAI({
+          excludeIngredients: userPreferences.excludeIngredients,
+          maxCalories: searchCriteria.maxCalories,
+          limit: 15,
+        });
+      }
       console.log(`✅ Found ${recipes.length} matching recipes`);
 
       // Format recipes for AI context
