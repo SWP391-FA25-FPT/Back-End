@@ -1,5 +1,29 @@
 import Recipe from "../models/Recipe.js";
 
+// Food groups a user may name as one allergen.
+const ALLERGEN_GROUPS = {
+  "hải sản": ["hải sản", "tôm", "tép", "cua", "ghẹ", "mực", "bạch tuộc", "nghêu", "ngao", "sò", "ốc", "hàu", "cá"],
+  "đậu phộng": ["đậu phộng", "lạc"],
+  "lạc": ["đậu phộng", "lạc"],
+  "sữa": ["sữa", "phô mai", "bơ sữa", "kem tươi", "yaourt"],
+};
+
+/** Every ingredient named after "dị ứng" / "không ăn được" in one message. */
+export function extractAllergens(message = "") {
+  const found = new Set();
+  const content = message.normalize("NFC").toLowerCase();
+  const trigger = /(?:dị ứng|không ăn được|allergic to|allergy to)\s+(?:với\s+)?([^.!?;\n]+)/g;
+  for (const [, rest] of content.matchAll(trigger)) {
+    const list = rest.split(/(?<!\p{L})(?:gợi|cho|hãy|muốn|tìm|nên|thì|nhưng|món|bạn)(?!\p{L})/u)[0];
+    for (const piece of list.split(/,|\/|(?<!\p{L})(?:và|hoặc|với)(?!\p{L})/u)) {
+      const name = piece.replace(/[^\p{L}\s]/gu, "").replace(/(?<!\p{L})(?:nhé|nha|ạ|đó|lắm|nữa)(?!\p{L})/gu, "").trim().replace(/\s+/g, " ");
+      if (!name || name.split(" ").length > 3) continue;
+      (ALLERGEN_GROUPS[name] || [name]).forEach((item) => found.add(item));
+    }
+  }
+  return [...found];
+}
+
 /**
  * Extract user preferences from conversation history
  * Analyzes messages to identify dietary patterns, restrictions, and goals
@@ -92,16 +116,9 @@ export function extractUserPreferences(conversationHistory = []) {
     }
 
     // Dietary restrictions / allergies
-    const allergyKeywords = ["dị ứng", "allergy", "allergic", "không ăn được"];
-    allergyKeywords.forEach((keyword) => {
-      if (content.includes(keyword)) {
-        // Extract what they're allergic to
-        const allergyMatch = content.match(new RegExp(`${keyword}\\s+([a-zàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ\\s]+?)(?:\\s|,|\\.|$)`, "i"));
-        if (allergyMatch) {
-          preferences.dietaryRestrictions.add(allergyMatch[1].trim());
-          preferences.excludeIngredients.add(allergyMatch[1].trim());
-        }
-      }
+    extractAllergens(content).forEach((item) => {
+      preferences.dietaryRestrictions.add(item);
+      preferences.excludeIngredients.add(item);
     });
   });
 
@@ -150,7 +167,7 @@ export function extractSearchCriteria(message = "", historicalPreferences = {}) 
   const criteria = {
     tags: new Set(historicalPreferences.tags || []),
     includeIngredients: [],
-    excludeIngredients: [],
+    excludeIngredients: historicalPreferences.excludeIngredients || [],
     maxCalories: historicalPreferences.maxCalories || null,
     minProtein: historicalPreferences.minProtein || null,
     sortBy: "trustScore", // Default to trusted recipes
@@ -222,10 +239,10 @@ export async function searchRecipesForAI(criteria = {}) {
 
     // Filter by ingredients - exclude
     if (excludeIngredients && excludeIngredients.length > 0) {
-      query["ingredients.name"] = {
-        ...(query["ingredients.name"] || {}),
-        $not: new RegExp(excludeIngredients.join("|"), "i"),
-      };
+      // Whole words only, so "ốc" does not match "gốc".
+      const avoid = new RegExp(`(?<!\\p{L})(?:${excludeIngredients.join("|")})(?!\\p{L})`, "iu");
+      query["ingredients.name"] = { ...(query["ingredients.name"] || {}), $not: avoid };
+      query.name = { $not: avoid };
     }
 
     // Filter by nutrition - max calories
